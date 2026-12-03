@@ -99,6 +99,12 @@ func New(ctx context.Context, next http.Handler, config dynamic.RateLimit, name 
 	} else if rtl > 0 {
 		ttl += int(1 / rtl)
 	}
+	if rtl > 0 && rtl != float64(rate.Inf) {
+		// Expiring a bucket recreates it full. Keep it until the entire burst,
+		// including any accepted reservation, has refilled. The extra second
+		// accounts for ttlmap truncating expiration timestamps to whole seconds.
+		ttl = max(ttl, int(math.Ceil(float64(burst)/rtl+maxDelay.Seconds()))+1)
+	}
 	var limiter limiter
 	if config.Redis != nil {
 		limiter, err = newRedisLimiter(ctx, rate.Limit(rtl), burst, maxDelay, ttl, config, logger)

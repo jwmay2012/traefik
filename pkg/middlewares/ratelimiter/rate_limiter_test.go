@@ -579,7 +579,12 @@ func (m *mockRedisClient) EvalSha(ctx context.Context, _ string, keys []string, 
 
 	tableArgv := state.NewTable()
 	for _, arg := range args {
-		tableArgv.Append(lua.LString(fmt.Sprint(arg)))
+		value := fmt.Sprint(arg)
+		if number, ok := arg.(float64); ok {
+			// gopher-lua does not parse every exponent form accepted by Redis.
+			value = strconv.FormatFloat(number, 'f', -1, 64)
+		}
+		tableArgv.Append(lua.LString(value))
 	}
 	state.SetGlobal("ARGV", tableArgv)
 
