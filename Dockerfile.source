@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+FROM --platform=$BUILDPLATFORM node:26-alpine3.24 AS webui
+WORKDIR /src/webui
+COPY webui/ ./
+RUN npm i -g corepack@0.36.0 --ignore-scripts && yarn install --immutable && yarn build
+
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY pkg/config/dynamic/ext/ ./pkg/config/dynamic/ext/
+RUN go mod download
+COPY . ./
+COPY --from=webui /src/webui/static ./webui/static
+ARG VERSION=v3.8.0-ttl.1
+ARG BUILD_DATE
+ARG TARGETOS
+ARG TARGETARCH
+RUN go test ./pkg/middlewares/ratelimiter/... && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X github.com/traefik/traefik/v3/pkg/version.Version=${VERSION} -X github.com/traefik/traefik/v3/pkg/version.Codename=salers -X github.com/traefik/traefik/v3/pkg/version.BuildDate=${BUILD_DATE}" -o /traefik ./cmd/traefik
+
+FROM alpine:3.24
+RUN apk add --no-cache --no-progress ca-certificates tzdata
+COPY --from=build /traefik /traefik
+EXPOSE 80
+VOLUME ["/tmp"]
+ENTRYPOINT ["/traefik"]
